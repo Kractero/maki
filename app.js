@@ -439,6 +439,80 @@ app.post('/api/insert', async (req, res) => {
   }
 })
 
+app.get('/api/records/:nation', limiter, async (req, res) => {
+  let { nation } = req.params
+  nation = nation.toLowerCase().replaceAll(' ', '_')
+
+  try {
+    const trades = db
+      .prepare(
+        `SELECT * FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ? ORDER BY timestamp DESC`
+      )
+      .all(String(nation), String(nation), 1683763200, 1712879999)
+
+    let bank = 0
+    const cards = {}
+
+    for (const trade of trades) {
+      if (trade.buyer.toLowerCase() === trade.seller.toLowerCase()) continue
+
+      const isBuyer = trade.buyer.toLowerCase() === nation
+      const key = `${trade.card_id}-${trade.season}`
+
+      if (isBuyer) {
+        bank -= trade.price
+        if (!cards[key])
+          cards[key] = {
+            card_id: trade.card_id,
+            card_name: trade.card_name,
+            season: trade.season,
+            category: trade.category,
+            count: 0,
+          }
+        cards[key].count += 1
+      } else {
+        bank += trade.price > 10 ? trade.price - (trade.price - 10) * 0.1 : trade.price
+        if (!cards[key])
+          cards[key] = {
+            card_id: trade.card_id,
+            card_name: trade.card_name,
+            season: trade.season,
+            category: trade.category,
+            count: 0,
+          }
+        cards[key].count -= 1
+      }
+    }
+
+    bank = Math.max(bank, 0)
+    const retained = Object.values(cards).filter(c => c.count > 0)
+
+    logger.info(
+      {
+        type: 'api',
+        route: 'records',
+        nation,
+        tradeCount: trades.length,
+        origin: 'api',
+      },
+      'Records hit'
+    )
+
+    res.json({ nation, bank: Math.round(bank * 100) / 100, cards: retained, trades })
+  } catch (error) {
+    logger.error(
+      {
+        type: 'api',
+        params: req.params,
+        error: error.message,
+        origin: 'api',
+      },
+      'An error occurred on the /records/:nation route'
+    )
+    res.status(500).json({ error: error.message })
+  }
+})
+
 app.get('/api/latest-timestamp', (req, res) => {
   if (!checkApiKey(req)) {
     return res.status(403).send('Forbidden: Invalid API Key')
