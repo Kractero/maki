@@ -25,9 +25,9 @@ export function parse(params, limit, page, method) {
     if (!apiParameters.includes(param) && params[param]) {
       let paramValue = params[param]
       if (param === 'category') {
-        if (categories.includes(params['category'].toLowerCase().replace(' ', '-'))) {
+        if (categories.includes(params['category'].toLowerCase().replaceAll(' ', '-'))) {
           paramValue =
-            params['category'].toLowerCase().replace(' ', '-') === 'ultra-rare' ? 'ur' : params['category'][0]
+            params['category'].toLowerCase().replaceAll(' ', '-') === 'ultra-rare' ? 'ur' : params['category'][0]
           sqlConditions.push(`category COLLATE NOCASE = (?)`)
         }
       } else if (param === 'minprice') {
@@ -46,7 +46,7 @@ export function parse(params, limit, page, method) {
         sqlConditions.push(`${param === 'cardid' ? 'card_id' : param} COLLATE NOCASE = (?)`)
       }
       if (param === 'seller' || param === 'buyer') {
-        paramValue = paramValue.replace(' ', '_')
+        paramValue = paramValue.replaceAll(' ', '_')
       }
 
       let sqlQuery = 'SELECT * FROM trades'
