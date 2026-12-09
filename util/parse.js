@@ -12,7 +12,7 @@ const validParameters = [
   'sincetime',
 ]
 
-export function parse(params, limit, page, method) {
+export function parse(params, limit, page, method, knownPrices) {
   const keys = Object.keys(params)
   const queryParams = []
   const sqlConditions = []
@@ -48,6 +48,16 @@ export function parse(params, limit, page, method) {
         const dateObject = new Date(params.sincetime)
         paramValue = Math.floor(dateObject.getTime() / 1000).toString()
         sqlConditions.push(`timestamp >= (?)`)
+      } else if (param === 'price' && knownPrices && String(params[param]).toLowerCase() !== 'all') {
+        // Prices step by 0.01; values not in the known set match nothing.
+        const centsValue = Number(params[param]) * 100
+        const cents = Math.round(centsValue)
+        if (Number.isFinite(centsValue) && Math.abs(centsValue - cents) < 1e-6 && knownPrices.has(cents)) {
+          sqlConditions.push(`+price = (?)`)
+        } else {
+          sqlConditions.push(`1 = 0`)
+          paramValue = 'all'
+        }
       } else {
         const column = param === 'cardid' ? 'card_id' : param
         sqlConditions.push(

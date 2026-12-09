@@ -41,6 +41,13 @@ const stmts = {
   insertRecord: db.prepare('INSERT INTO records (records, last_updated) VALUES (?, ?)'),
 }
 
+// Every trade price is a multiple of 0.01; remembering which values
+// actually occur lets exact-price queries skip the scan when they
+// can't match. Kept current by the insert handler below.
+const knownPriceCents = new Set(
+  db.prepare('SELECT DISTINCT price FROM trades').all().map(row => Math.round(row.price * 100))
+)
+
 const app = express()
 app.set('trust proxy', 1)
 
@@ -89,7 +96,7 @@ app.get('/api/tradestotal', limiter, async (req, res) => {
       delete queryParameters.category
     }
     const page = queryParameters.page ? parseInt(queryParameters.page) + 1 : 1
-    const sqlQuery = parse(queryParameters, 50, page, 'count')
+    const sqlQuery = parse(queryParameters, 50, page, 'count', knownPriceCents)
     const newestRecord = stmts.newestRecord.get()
     let tot =
       Object.keys(req.query).filter(key => validParameters.includes(key)).length > 0
@@ -127,7 +134,7 @@ app.get('/api/trades-paginated', limiter, async (req, res) => {
   try {
     const origin = req.headers['x-origin']
     const page = req.query.page ? parseInt(req.query.page) : 1
-    const sqlQuery = parse(req.query, 50, page)
+    const sqlQuery = parse(req.query, 50, page, undefined, knownPriceCents)
     const data = convertTime(db.prepare(sqlQuery[0]).all(...sqlQuery[1]))
     logger.info(
       {
@@ -164,7 +171,7 @@ const tradesLimiter = rateLimit({
 
 app.get('/api/trades', tradesLimiter, async (req, res) => {
   try {
-    const sqlQuery = parse(req.query, 1000)
+    const sqlQuery = parse(req.query, 1000, undefined, undefined, knownPriceCents)
     const data = db.prepare(sqlQuery[0]).all(...sqlQuery[1])
     const newestRecord = stmts.newestRecord.get()
     const tot =
@@ -423,6 +430,7 @@ app.post('/api/insert', async (req, res) => {
           trade.timestamp,
           trade.card_name
         )
+        knownPriceCents.add(Math.round(trade.price * 100))
       })
 
       const current_timestamp = Math.round(Date.now() / 1000)
