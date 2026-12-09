@@ -91,7 +91,8 @@ export function parse(params, limit, page, method, knownPrices) {
   const allowedSortOrders = ['ASC', 'DESC']
   const sortVal = allowedSortColumns.includes(params['sortval']?.toUpperCase()) ? params['sortval'].toUpperCase() : 'TIMESTAMP'
   const sortOrder = allowedSortOrders.includes(params['sortorder']?.toUpperCase()) ? params['sortorder'].toUpperCase() : 'DESC'
-  sqlQuery += ` ORDER BY ${sortVal} ${sortOrder}`
+  const sortCollate = ['BUYER', 'SELLER', 'CATEGORY'].includes(sortVal) ? ' COLLATE NOCASE' : ''
+  sqlQuery += ` ORDER BY ${sortVal}${sortCollate} ${sortOrder}`
   limit = params.limit ? params.limit : parseInt(limit) ? limit : 1000
   const offset = params.offset ? parseInt(params.offset) : page ? (page - 1) * limit : 0
 
