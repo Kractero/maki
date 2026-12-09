@@ -22,6 +22,9 @@ export function parse(params, limit, page, method, knownPrices) {
   const requestedLimit = params.limit !== undefined ? parseInt(params.limit, 10) : NaN
   const effectiveLimit = Number.isFinite(requestedLimit) ? requestedLimit : parseInt(limit) ? limit : 1000
   const boundedQuery = method !== 'count' && effectiveLimit >= 0
+  let priceValue = null
+  let minPriceValue = null
+  let maxPriceValue = null
   const categories = ['common', 'uncommon', 'rare', 'ultra-rare', 'epic', 'legendary']
   keys.forEach(param => {
     if (!validParameters.includes(param) && !apiParameters.includes(param)) {
@@ -30,6 +33,14 @@ export function parse(params, limit, page, method, knownPrices) {
 
     if (!apiParameters.includes(param) && params[param]) {
       let paramValue = params[param]
+      if (param === 'price' || param === 'minprice' || param === 'maxprice') {
+        const numeric = Number(params[param])
+        if (Number.isFinite(numeric)) {
+          if (param === 'price') priceValue = numeric
+          else if (param === 'minprice') minPriceValue = numeric
+          else maxPriceValue = numeric
+        }
+      }
       if (param === 'category') {
         if (categories.includes(params['category'].toLowerCase().replaceAll(' ', '-'))) {
           paramValue =
@@ -83,6 +94,14 @@ export function parse(params, limit, page, method, knownPrices) {
       if (paramValue.toLowerCase() !== 'all') queryParams.push(bindValue)
     }
   })
+  if (
+    (priceValue !== null && minPriceValue !== null && minPriceValue > priceValue) ||
+    (priceValue !== null && maxPriceValue !== null && maxPriceValue < priceValue) ||
+    (minPriceValue !== null && maxPriceValue !== null && minPriceValue > maxPriceValue) ||
+    (maxPriceValue !== null && maxPriceValue < 0)
+  ) {
+    sqlConditions.push('1 = 0')
+  }
   let sqlQuery = `SELECT ${method === 'count' ? 'COUNT(*) AS total_count' : '*'} FROM trades`
   if (sqlConditions.length > 0) {
     sqlQuery += ` WHERE ${sqlConditions.join(' AND ')}`
