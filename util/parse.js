@@ -39,7 +39,7 @@ export function parse(params, limit, page, method, knownPrices) {
       } else if (param === 'minprice') {
         sqlConditions.push(`price >= (?)`)
       } else if (param === 'maxprice') {
-        sqlConditions.push(`price <= (?)`)
+        sqlConditions.push(boundedQuery ? `+price <= CAST((?) AS NUMERIC)` : `price <= (?)`)
       } else if (param === 'beforetime') {
         const dateObject = new Date(params.beforetime)
         paramValue = Math.floor(dateObject.getTime() / 1000).toString()
