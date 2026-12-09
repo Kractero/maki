@@ -62,7 +62,7 @@ export function parse(params, limit, page, method, knownPrices) {
       } else if (param === 'season' && String(params[param]).toLowerCase() !== 'all') {
         // Seasons are whole numbers; anything else matches nothing.
         if (Number.isInteger(Number(params[param]))) {
-          sqlConditions.push(`+season = (?)`)
+          sqlConditions.push(method === 'count' ? `season = (?)` : `+season = (?)`)
         } else {
           sqlConditions.push(`1 = 0`)
           paramValue = 'all'
@@ -72,7 +72,7 @@ export function parse(params, limit, page, method, knownPrices) {
         const centsValue = Number(params[param]) * 100
         const cents = Math.round(centsValue)
         if (Number.isFinite(centsValue) && Math.abs(centsValue - cents) < 1e-6 && knownPrices.has(cents)) {
-          sqlConditions.push(`+price = (?)`)
+          sqlConditions.push(method === 'count' ? `price = (?)` : `+price = (?)`)
         } else {
           sqlConditions.push(`1 = 0`)
           paramValue = 'all'
