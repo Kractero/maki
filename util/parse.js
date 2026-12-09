@@ -59,6 +59,14 @@ export function parse(params, limit, page, method, knownPrices) {
         const dateObject = new Date(params.sincetime)
         paramValue = Math.floor(dateObject.getTime() / 1000).toString()
         sqlConditions.push(`timestamp >= (?)`)
+      } else if (param === 'season' && String(params[param]).toLowerCase() !== 'all') {
+        // Seasons are whole numbers; anything else matches nothing.
+        if (Number.isInteger(Number(params[param]))) {
+          sqlConditions.push(`+season = (?)`)
+        } else {
+          sqlConditions.push(`1 = 0`)
+          paramValue = 'all'
+        }
       } else if (param === 'price' && knownPrices && String(params[param]).toLowerCase() !== 'all') {
         // Prices step by 0.01; values not in the known set match nothing.
         const centsValue = Number(params[param]) * 100
