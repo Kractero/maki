@@ -43,7 +43,14 @@ export function parse(params, limit, page, method) {
         paramValue = Math.floor(dateObject.getTime() / 1000).toString()
         sqlConditions.push(`timestamp >= (?)`)
       } else {
-        sqlConditions.push(`${param === 'cardid' ? 'card_id' : param} COLLATE NOCASE = (?)`)
+        const column = param === 'cardid' ? 'card_id' : param
+        sqlConditions.push(
+          column === 'card_id'
+            ? `${column} = (?)`
+            : column === 'season' || column === 'price'
+              ? `+${column} = (?)`
+              : `${column} COLLATE NOCASE = (?)`
+        )
       }
       if (param === 'seller' || param === 'buyer') {
         paramValue = paramValue.replaceAll(' ', '_')
@@ -53,7 +60,11 @@ export function parse(params, limit, page, method) {
       if (sqlConditions.length > 0) {
         sqlQuery += ` WHERE ${sqlConditions.join(' AND ')}`
       }
-      if (paramValue.toLowerCase() !== 'all') queryParams.push(paramValue)
+      const bindValue =
+        (param === 'season' || param === 'price') && !Number.isNaN(Number(paramValue))
+          ? Number(paramValue)
+          : paramValue
+      if (paramValue.toLowerCase() !== 'all') queryParams.push(bindValue)
     }
   })
   let sqlQuery = `SELECT ${method === 'count' ? 'COUNT(*) AS total_count' : '*'} FROM trades`
