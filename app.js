@@ -28,6 +28,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_trades_category ON trades (category COLLATE NOCASE);
   CREATE INDEX IF NOT EXISTS idx_trades_season ON trades (season);
   CREATE INDEX IF NOT EXISTS idx_trades_price ON trades (price);
+  CREATE INDEX IF NOT EXISTS idx_trades_card_timestamp ON trades (card_id, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_trades_category_timestamp ON trades (category COLLATE NOCASE, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_trades_season_timestamp ON trades (season, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_trades_price_timestamp ON trades (price, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_trades_timestamp_cover ON trades (timestamp DESC, buyer, seller, card_id, category, price, season, card_name);
+  CREATE INDEX IF NOT EXISTS idx_trades_buyer_cover ON trades (buyer COLLATE NOCASE, timestamp DESC, seller, card_id, category, price, season, card_name);
 `)
 
 const stmts = {
