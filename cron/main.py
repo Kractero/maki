@@ -41,11 +41,13 @@ def getLatestTradesIteratively():
     cards_con = sqlite3.connect(db_path)
     cards_cur = cards_con.cursor()
 
-    timestamp = round(datetime.datetime.now().timestamp())
+    beforetime = round(datetime.datetime.now().timestamp())
+    boundary_ts = None
+    pending = []
     batch_num = 0
 
     while True:
-        url = f"https://www.nationstates.net/cgi-bin/api.cgi?q=cards+trades;limit=1000;beforetime={timestamp};sincetime={sincetime}"
+        url = f"https://www.nationstates.net/cgi-bin/api.cgi?q=cards+trades;limit=1000;beforetime={beforetime};sincetime={sincetime}"
         ns_headers = {"User-Agent": "Kractero using Bazaar rate limiting testing by Kractero"}
 
         response = requests.get(url, headers=ns_headers)
@@ -110,31 +112,27 @@ def getLatestTradesIteratively():
             }
             data.append(entry)
 
-        insert_headers = {
-            "x-api-key": api_key,
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-        for i in range(0, len(data), 1000):
-            chunk = data[i:i + 1000]
-            batch_num += 1
-            resp = requests.post(
-                "https://maki.kractero.com/api/insert",
-                data=json.dumps({"trades": chunk}).encode('utf-8'),
-                headers=insert_headers
-            )
-            if resp.status_code == 200:
-                logging.info(f"Trades inserted successfully (batch {batch_num}).")
-            else:
-                logging.error(f"Failed to insert trades: {resp.status_code} - {resp.reason}")
-                requests.post(
-                    webhook,
-                    json={"content": f"Bazaar failed to insert trades - {resp.status_code} - {resp.reason}!"},
-                    headers={"Accept": "application/json", "Content-Type": "application/json"}
-                )
-                sys.exit("Exiting script due to failed trade insertion.")
+        page_min_ts = min(entry["timestamp"] for entry in data)
 
-        timestamp = trades[-1].find('TIMESTAMP').text
+        if boundary_ts is not None:
+            while pending and pending[-1]["timestamp"] == boundary_ts:
+                pending.pop()
+
+        pending.extend(data)
+
+        if len(data) < 1000:
+            logging.info("No more trades found.")
+            break
+
+        if page_min_ts == boundary_ts:
+            logging.error(
+                f"Timestamp group at {boundary_ts} fills a full page; remaining trades at that timestamp may be missing. Continuing with older trades."
+            )
+            beforetime = page_min_ts
+            boundary_ts = None
+        else:
+            boundary_ts = page_min_ts
+            beforetime = page_min_ts + 1
 
         if ratelimit_remaining and int(ratelimit_remaining) > 0:
             wait_time = int(ratelimit_reset) / int(ratelimit_remaining)
@@ -146,5 +144,35 @@ def getLatestTradesIteratively():
             sleep(wait_time)
 
     cards_con.close()
+
+    pending.sort(key=lambda entry: entry["timestamp"])
+    insert_headers = {
+        "x-api-key": api_key,
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+    }
+    i = 0
+    while i < len(pending):
+        end = i + 1
+        while end < len(pending) and (end - i < 1000 or pending[end]["timestamp"] == pending[end - 1]["timestamp"]):
+            end += 1
+        chunk = pending[i:end]
+        batch_num += 1
+        resp = requests.post(
+            "https://maki.kractero.com/api/insert",
+            data=json.dumps({"trades": chunk}).encode('utf-8'),
+            headers=insert_headers
+        )
+        if resp.status_code == 200:
+            logging.info(f"Trades inserted successfully (batch {batch_num}).")
+        else:
+            logging.error(f"Failed to insert trades: {resp.status_code} - {resp.reason}")
+            requests.post(
+                webhook,
+                json={"content": f"Bazaar failed to insert trades - {resp.status_code} - {resp.reason}!"},
+                headers={"Accept": "application/json", "Content-Type": "application/json"}
+            )
+            sys.exit("Exiting script due to failed trade insertion.")
+        i = end
 
 getLatestTradesIteratively()
