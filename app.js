@@ -406,11 +406,14 @@ function checkApiKey(req) {
   return true
 }
 
-app.post('/api/insert', express.json({ limit: INSERT_BATCH_LIMIT_BYTES }), async (req, res) => {
+function requireApiKey(req, res, next) {
   if (!checkApiKey(req)) {
     return res.status(403).send('Forbidden: Invalid API Key')
   }
+  next()
+}
 
+app.post('/api/insert', requireApiKey, express.json({ limit: INSERT_BATCH_LIMIT_BYTES }), async (req, res) => {
   const trades = req.body.trades
 
   try {
