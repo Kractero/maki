@@ -521,7 +521,7 @@ app.get('/api/latest-timestamp', (req, res) => {
   const newestRecord = stmts.latestTimestamp.get()
 
   if (!newestRecord || !newestRecord.timestamp) {
-    return res.json({ sincetime: 1522549492 })
+    return res.json({ sincetime: 1522549491 })
   }
 
   const sincetime = newestRecord.timestamp + 1
