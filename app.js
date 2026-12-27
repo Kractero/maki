@@ -255,12 +255,12 @@ app.get('/api/trades-wrapped', wrappedLimiter, async (req, res) => {
       .prepare(
         `SELECT season, COUNT(*) as count FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
       )
-      .get(nation, startTimestamp, endTimestamp) || { season: 4, count: 0 }
+      .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
     const mostTradedSeasonSold = db
       .prepare(
         `SELECT season, COUNT(*) as count FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
       )
-      .get(nation, startTimestamp, endTimestamp) || { season: 4, count: 0 }
+      .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
 
     res.json({
       buyTot,
@@ -428,7 +428,7 @@ app.post('/api/insert', async (req, res) => {
       const current_timestamp = Math.round(Date.now() / 1000)
       const num_rows = stmts.totalRows.get().count
       const new_record = [num_rows, current_timestamp]
-  
+
       stmts.insertRecord.run(new_record)
     })()
 
