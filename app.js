@@ -15,6 +15,10 @@ import { minutes } from './util/timeSinceUpdate.js'
 import { statSync } from 'fs'
 
 const port = process.env.PORT || 3000
+const INSERT_BATCH_CAP = 1000
+const FETCH_PAGE_SIZE = 1000
+const INSERT_ENTRY_MAX_BYTES = 512
+const INSERT_BATCH_LIMIT_BYTES = (INSERT_BATCH_CAP + FETCH_PAGE_SIZE) * INSERT_ENTRY_MAX_BYTES
 
 const db = new Database('trades.db')
 db.pragma('journal_mode = WAL')
@@ -62,7 +66,6 @@ app.use(
 )
 app.use(cors())
 app.use(express.static(join(__dirname + '/public')))
-app.use(express.json())
 
 const validParameters = [
   'buyer',
@@ -403,7 +406,7 @@ function checkApiKey(req) {
   return true
 }
 
-app.post('/api/insert', async (req, res) => {
+app.post('/api/insert', express.json({ limit: INSERT_BATCH_LIMIT_BYTES }), async (req, res) => {
   if (!checkApiKey(req)) {
     return res.status(403).send('Forbidden: Invalid API Key')
   }

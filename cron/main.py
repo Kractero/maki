@@ -15,6 +15,8 @@ logging.basicConfig(filename='app.log', level=logging.INFO, format='%(asctime)s 
 
 api_key = os.getenv('API_KEY')
 webhook = os.getenv('WEBHOOK')
+FETCH_PAGE_SIZE = 1000
+INSERT_BATCH_CAP = 1000
 
 headers = {
     "x-api-key": api_key
@@ -47,7 +49,7 @@ def getLatestTradesIteratively():
     batch_num = 0
 
     while True:
-        url = f"https://www.nationstates.net/cgi-bin/api.cgi?q=cards+trades;limit=1000;beforetime={beforetime};sincetime={sincetime}"
+        url = f"https://www.nationstates.net/cgi-bin/api.cgi?q=cards+trades;limit={FETCH_PAGE_SIZE};beforetime={beforetime};sincetime={sincetime}"
         ns_headers = {"User-Agent": "Kractero using Bazaar rate limiting testing by Kractero"}
 
         response = requests.get(url, headers=ns_headers)
@@ -120,7 +122,7 @@ def getLatestTradesIteratively():
 
         pending.extend(data)
 
-        if len(data) < 1000:
+        if len(data) < FETCH_PAGE_SIZE:
             logging.info("No more trades found.")
             break
 
@@ -154,7 +156,7 @@ def getLatestTradesIteratively():
     i = 0
     while i < len(pending):
         end = i + 1
-        while end < len(pending) and (end - i < 1000 or pending[end]["timestamp"] == pending[end - 1]["timestamp"]):
+        while end < len(pending) and (end - i < INSERT_BATCH_CAP or pending[end]["timestamp"] == pending[end - 1]["timestamp"]):
             end += 1
         chunk = pending[i:end]
         batch_num += 1
