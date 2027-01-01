@@ -13,6 +13,7 @@ import { logger } from './util/logger.js'
 import 'dotenv/config.js'
 import { minutes } from './util/timeSinceUpdate.js'
 import { statSync } from 'fs'
+import { getOrSetToCache } from './util/getOrSetToCache.js'
 
 const port = process.env.PORT || 3000
 const INSERT_BATCH_CAP = 1000
@@ -207,132 +208,150 @@ const wrappedLimiter = rateLimit({
 
 app.get('/api/trades-wrapped', wrappedLimiter, async (req, res) => {
   let { nation } = req.query
-  nation = nation.toLowerCase().replaceAll(' ', '_')
+  nation = String(nation).toLowerCase().replaceAll(' ', '_')
 
   try {
-    const startTimestamp = 1767225600
-    const endTimestamp = 1798761599
+    const cacheKey = `/api/trades-wrapped?nation=${nation}`
 
-    const { buyTot } = db
-      .prepare(`SELECT COUNT(*) as buyTot FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ?`)
-      .get(String(nation), startTimestamp, endTimestamp)
-    const { sellTot } = db
-      .prepare(`SELECT COUNT(*) as sellTot FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ?`)
-      .get(String(nation), startTimestamp, endTimestamp)
-    if (buyTot === 0 && sellTot === 0) return res.json({ buyTot: 0, sellTot: 0 })
+    const yearly = await getOrSetToCache(cacheKey, async () => {
+      const startTimestamp = 1767225600
+      const endTimestamp = 1798761599
 
-    const earliestBuy = db
-      .prepare(
-        `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp ASC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
-    const earliestSell = db
-      .prepare(
-        `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp ASC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
+      const { buyTot } = db
+        .prepare(`SELECT COUNT(*) as buyTot FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ?`)
+        .get(nation, startTimestamp, endTimestamp)
 
-    const latestBuy = db
-      .prepare(
-        `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
-    const latestSell = db
-      .prepare(
-        `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
+      const { sellTot } = db
+        .prepare(`SELECT COUNT(*) as sellTot FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ?`)
+        .get(nation, startTimestamp, endTimestamp)
 
-    const mostExpensiveBuy = db
-      .prepare(
-        `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY price DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
-    const mostExpensiveSale = db
-      .prepare(
-        `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY price DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp)
+      if (buyTot === 0 && sellTot === 0) {
+        return { buyTot: 0, sellTot: 0 }
+      }
 
-    const mostTradedCategory = db
-      .prepare(
-        `SELECT category, COUNT(*) as count FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY category ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp) || { rarity: '', count: 0 }
-    const mostTradedCategorySold = db
-      .prepare(
-        `SELECT category, COUNT(*) as count FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY category ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp) || { rarity: '', count: 0 }
+      const earliestBuy = db
+        .prepare(
+          `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp ASC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    const mostTradedSeason = db
-      .prepare(
-        `SELECT season, COUNT(*) as count FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
-    const mostTradedSeasonSold = db
-      .prepare(
-        `SELECT season, COUNT(*) as count FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
+      const earliestSell = db
+        .prepare(
+          `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp ASC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    const totals = db
-      .prepare(
-        `SELECT
-          TOTAL(CASE WHEN buyer COLLATE NOCASE = ? THEN price END) AS spent,
-          TOTAL(CASE WHEN seller COLLATE NOCASE = ? THEN price END) AS earned
-        FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?`
-      )
-      .get(nation, nation, nation, nation, startTimestamp, endTimestamp)
+      const latestBuy = db
+        .prepare(
+          `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    const mostFrequent = db
-      .prepare(
-        `SELECT CASE WHEN buyer COLLATE NOCASE = ? THEN seller ELSE buyer END AS partner, COUNT(*) AS count
-        FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
-        GROUP BY partner COLLATE NOCASE ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, nation, nation, startTimestamp, endTimestamp)
+      const latestSell = db
+        .prepare(
+          `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    const topCard = db
-      .prepare(
-        `SELECT card_id, season, card_name, COUNT(*) AS count
-        FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
-        GROUP BY card_id, season ORDER BY count DESC LIMIT 1`
-      )
-      .get(nation, nation, startTimestamp, endTimestamp)
+      const mostExpensiveBuy = db
+        .prepare(
+          `SELECT * FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY price DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    const months = db
-      .prepare(
-        `SELECT strftime('%m', timestamp, 'unixepoch') AS month, COUNT(*) AS count
-        FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
-        GROUP BY month ORDER BY month`
-      )
-      .all(nation, nation, startTimestamp, endTimestamp)
+      const mostExpensiveSale = db
+        .prepare(
+          `SELECT * FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? ORDER BY price DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp)
 
-    res.json({
-      buyTot,
-      sellTot,
-      earliestBuy,
-      earliestSell,
-      latestBuy,
-      latestSell,
-      mostExpensiveBuy,
-      mostExpensiveSale,
-      mostTradedCategory: { rarity: mostTradedCategory.category || '', count: mostTradedCategory.count },
-      mostTradedSeason,
-      mostTradedCategorySold: {
-        rarity: mostTradedCategorySold.category || '',
-        count: mostTradedCategorySold.count,
-      },
-      mostTradedSeasonSold,
-      totals,
-      mostFrequent,
-      topCard,
-      months,
+      const mostTradedCategory = db
+        .prepare(
+          `SELECT category, COUNT(*) as count FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY category ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp) || { category: '', count: 0 }
+
+      const mostTradedCategorySold = db
+        .prepare(
+          `SELECT category, COUNT(*) as count FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY category ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp) || { category: '', count: 0 }
+
+      const mostTradedSeason = db
+        .prepare(
+          `SELECT season, COUNT(*) as count FROM trades WHERE buyer COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
+
+      const mostTradedSeasonSold = db
+        .prepare(
+          `SELECT season, COUNT(*) as count FROM trades WHERE seller COLLATE NOCASE = ? AND timestamp BETWEEN ? AND ? GROUP BY season ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, startTimestamp, endTimestamp) || { season: 5, count: 0 }
+
+      const totals = db
+        .prepare(
+          `SELECT
+            TOTAL(CASE WHEN buyer COLLATE NOCASE = ? THEN price END) AS spent,
+            TOTAL(CASE WHEN seller COLLATE NOCASE = ? THEN price END) AS earned
+          FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?`
+        )
+        .get(nation, nation, nation, nation, startTimestamp, endTimestamp)
+
+      const mostFrequent = db
+        .prepare(
+          `SELECT CASE WHEN buyer COLLATE NOCASE = ? THEN seller ELSE buyer END AS partner, COUNT(*) AS count
+          FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
+          GROUP BY partner COLLATE NOCASE ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, nation, nation, startTimestamp, endTimestamp)
+
+      const topCard = db
+        .prepare(
+          `SELECT card_id, season, card_name, COUNT(*) AS count
+          FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
+          GROUP BY card_id, season ORDER BY count DESC LIMIT 1`
+        )
+        .get(nation, nation, startTimestamp, endTimestamp)
+
+      const months = db
+        .prepare(
+          `SELECT strftime('%m', timestamp, 'unixepoch') AS month, COUNT(*) AS count
+          FROM trades WHERE (buyer COLLATE NOCASE = ? OR seller COLLATE NOCASE = ?) AND timestamp BETWEEN ? AND ?
+          GROUP BY month ORDER BY month`
+        )
+        .all(nation, nation, startTimestamp, endTimestamp)
+
+      return {
+        buyTot,
+        sellTot,
+        earliestBuy,
+        earliestSell,
+        latestBuy,
+        latestSell,
+        mostExpensiveBuy,
+        mostExpensiveSale,
+        mostTradedCategory: {
+          rarity: mostTradedCategory.category || '',
+          count: mostTradedCategory.count,
+        },
+        mostTradedSeason,
+        mostTradedCategorySold: {
+          rarity: mostTradedCategorySold.category || '',
+          count: mostTradedCategorySold.count,
+        },
+        mostTradedSeasonSold,
+        totals,
+        mostFrequent,
+        topCard,
+        months,
+      }
     })
+
+    return res.json(yearly)
   } catch (err) {
     console.error('Error in /trades-wrapped:', err)
-    res.status(500).json({ error: err.message })
+    return res.status(500).json({ error: err.message })
   }
 })
 
